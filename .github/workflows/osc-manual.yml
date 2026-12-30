@@ -54,11 +54,3 @@ jobs:
         test -d .next/static/chunks
         if list; then exit 1; fi
         du -cb $(find .next/static -name '*.js') | tail -1
-    - name: It was before this change
-      run: |
-        git checkout HEAD~1 -- src
-        git rm -qf --ignore-unmatch src/lib/projectHelpers.ts
-        rm -rf .next
-        npm run build
-        grep -rl "$(node -p 'require("./src/data/projects.json")[0].repoUrl')" .next/static
-        du -cb $(find .next/static -name '*.js') | tail -1
