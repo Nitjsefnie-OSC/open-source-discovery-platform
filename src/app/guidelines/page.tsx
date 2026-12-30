@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ListingRequirements } from "@/components/ListingRequirements";
 import { feedAlternates, listingIssueUrl, sharedOpenGraph } from "@/lib/site";
 
 const description =
@@ -28,30 +29,7 @@ export default function Guidelines() {
         </p>
       </div>
 
-      <h2>Must have</h2>
-      <ul>
-        <li>A public GitHub repository.</li>
-        <li>An open source licence.</li>
-        <li>
-          A contributing guide (for example a <code>CONTRIBUTING.md</code>{" "}
-          file).
-        </li>
-        <li>Real code, not a placeholder or an empty demo.</li>
-        <li>No spam, malware or harmful content.</li>
-      </ul>
-
-      <h2>Good to have</h2>
-      <ul>
-        <li>A Code of Conduct.</li>
-        <li>
-          An open issue labelled <code>good first issue</code> or{" "}
-          <code>help wanted</code>.
-        </li>
-        <li>
-          Recent activity: a commit, or a reply to an issue, in the last 3
-          months.
-        </li>
-      </ul>
+      <ListingRequirements />
       <p>
         The site owner decides case by case. A project that&apos;s missing
         something from &quot;Good to have&quot; can still be listed.
