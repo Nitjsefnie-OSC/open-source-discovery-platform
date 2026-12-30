@@ -176,7 +176,11 @@ describe("normalizeProjectFilters", () => {
   });
 
   it("keeps a valid help type", () => {
-    const normalized = normalizeProjectFilters({ help: "docs" });
+    const normalized = normalizeProjectFilters(
+      { help: "docs" },
+      languages,
+      topics,
+    );
     expect(normalized.help).toBe("docs");
   });
 

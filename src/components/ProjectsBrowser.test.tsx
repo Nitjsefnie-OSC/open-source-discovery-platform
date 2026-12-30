@@ -2,10 +2,16 @@
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { ProjectsBrowser } from "@/components/ProjectsBrowser";
-import type { Project } from "@/lib/projects";
+import type { Project } from "@/lib/projectHelpers";
 
 let routerSearch = "";
 let deferRouteUpdate = false;
+
+const projectList = vi.hoisted(() => ({ loaded: false }));
+vi.mock("@/data/projects.json", (importOriginal) => {
+  projectList.loaded = true;
+  return importOriginal();
+});
 
 vi.mock("next/navigation", async () => {
   const { useSyncExternalStore } = await import("react");
@@ -59,6 +65,10 @@ const mockProjects: Project[] = [
 
 const mockLanguages = ["JavaScript", "C++"];
 const mockTopics = ["music", "parser", "data"];
+
+it("doesn't load projects.json, which would add it to the page's JavaScript", () => {
+  expect(projectList.loaded).toBe(false);
+});
 
 describe("ProjectsBrowser", () => {
   beforeEach(() => {

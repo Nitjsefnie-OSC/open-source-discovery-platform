@@ -7,7 +7,7 @@ import {
   getProjectPath,
   getRepoDetails,
   type Project,
-} from "@/lib/projects";
+} from "@/lib/projectHelpers";
 
 interface ProjectCardProps {
   project: Project;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { formatDate } from "@/lib/projects";
+import { formatDate } from "@/lib/projectHelpers";
 
 const dayMs = 86_400_000;
 

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { helpTypeLabels } from "@/lib/listingRules";
-import type { Project } from "@/lib/projects";
+import type { Project } from "@/lib/projectHelpers";
 import { getLanguageColour } from "@/lib/languageColours";
 
 interface ProjectTagsProps {

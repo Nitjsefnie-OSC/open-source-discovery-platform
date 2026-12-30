@@ -1,7 +1,7 @@
 ﻿import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { ProjectTags } from "@/components/ProjectTags";
-import type { Project } from "@/lib/projects";
+import type { Project } from "@/lib/projectHelpers";
 
 describe("ProjectTags", () => {
   it("renders topic chips as links to the topic filter page", () => {

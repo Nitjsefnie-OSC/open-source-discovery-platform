@@ -2,7 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProjectCard } from "@/components/ProjectCard";
-import type { Project } from "@/lib/projects";
+import type { Project } from "@/lib/projectHelpers";
 
 const project: Project = {
   id: 1,

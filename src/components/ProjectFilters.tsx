@@ -1,7 +1,7 @@
 ﻿"use client";
 
 import { helpTypeLabels, helpTypes } from "@/lib/listingRules";
-import type { ProjectFilterValues } from "@/lib/projects";
+import type { ProjectFilterValues } from "@/lib/projectHelpers";
 
 export interface ProjectFiltersProps {
   searchInputRef: React.Ref<HTMLInputElement>;
