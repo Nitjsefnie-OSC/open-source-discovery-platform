@@ -10,9 +10,22 @@ import {
   getProjectStructuredData,
   getProjectTopics,
 } from "@/lib/projects";
+import { feedAlternates, sharedOpenGraph } from "@/lib/site";
+
+const title = "Browse small open source projects that need contributors";
+const description =
+  "Browse small open source projects that need help. Filter by language, topic and kind of help, then pick a good first issue and start contributing.";
 
 export const metadata: Metadata = {
-  title: "Projects",
+  title: { absolute: title },
+  description,
+  alternates: { canonical: "/projects", ...feedAlternates },
+  openGraph: {
+    ...sharedOpenGraph,
+    url: "/projects",
+    title,
+    description,
+  },
 };
 
 export default function Projects() {
@@ -34,7 +47,7 @@ export default function Projects() {
         }}
       />
       <div className="page-header">
-        <h1>Open Source Projects</h1>
+        <h1>Browse small open source projects</h1>
         <p className="mx-auto max-w-2xl text-black/75">
           Browse open source projects and filter by language, topic, and kind of
           help. New to open source?{" "}

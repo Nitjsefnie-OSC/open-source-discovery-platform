@@ -51,9 +51,15 @@ While your pull request is open, keep your branch in sync with `main`. If GitHub
 
    When GitHub shows it, the **Update branch** button on your pull request does the same thing.
 
+If you get stuck, comment on the issue. Asking questions is welcome.
+
+If you can no longer work on an issue, comment to say so, and it will be unassigned so someone else can pick it up.
+
+## Code conventions
+
 ### Page titles
 
-New pages should export a `metadata` object with a descriptive `title`.
+New pages should export a `metadata` object with a descriptive `title`, their own `description` and a canonical URL (`alternates.canonical`).
 The root layout automatically adds the site name to page titles.
 Wrap each page's `h1` and its intro line in `.page-header`.
 
@@ -72,10 +78,6 @@ import { ExternalLink } from "lucide-react";
 - Decorative icons, next to text that already says the same thing, get `aria-hidden="true"`.
 - Buttons and links that show only an icon need an accessible name, for example `aria-label="Menu"`.
 - Don't add other icon packages or paste in SVGs.
-
-If you get stuck, comment on the issue. Asking questions is welcome.
-
-If you can no longer work on an issue, comment to say so, and it will be unassigned so someone else can pick it up.
 
 ## Local setup
 

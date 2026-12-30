@@ -1,6 +1,29 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { JsonLd } from "@/components/JsonLd";
-import { siteDescription, siteName, siteUrl } from "@/lib/site";
+import {
+  feedAlternates,
+  sharedOpenGraph,
+  siteDescription,
+  siteName,
+  siteUrl,
+} from "@/lib/site";
+
+const title = "Open Source Discovery Platform: projects that need help";
+const description =
+  "Find small open source projects looking for contributors, with good first issues to start on. Browse by language, topic and the kind of help they need.";
+
+export const metadata: Metadata = {
+  title: { absolute: title },
+  description,
+  alternates: { canonical: "/", ...feedAlternates },
+  openGraph: {
+    ...sharedOpenGraph,
+    url: "/",
+    title,
+    description,
+  },
+};
 
 export default function Home() {
   return (

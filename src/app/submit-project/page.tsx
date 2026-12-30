@@ -1,5 +1,20 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { SubmitProjectForm } from "@/components/SubmitProjectForm";
+import { feedAlternates, sharedOpenGraph } from "@/lib/site";
+
+const description =
+  "Submit a small open source project to find contributors. See what the form asks for, how projects are reviewed and what happens after you submit.";
+
+export const metadata: Metadata = {
+  description,
+  alternates: { canonical: "/submit-project", ...feedAlternates },
+  openGraph: {
+    ...sharedOpenGraph,
+    url: "/submit-project",
+    description,
+  },
+};
 
 export default function SubmitProject() {
   return (

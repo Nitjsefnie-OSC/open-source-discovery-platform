@@ -1,10 +1,24 @@
 import type { Metadata } from "next";
-import { listingIssueUrl, repoUrl } from "@/lib/site";
+import {
+  feedAlternates,
+  listingIssueUrl,
+  repoUrl,
+  sharedOpenGraph,
+} from "@/lib/site";
+
+const description =
+  "What this site collects when you visit or submit a project, why it's used, who handles it, how long it's kept and how to have it removed.";
 
 export const metadata: Metadata = {
   title: "Privacy policy",
-  description:
-    "What this site collects, why, where it is kept and how to have it removed.",
+  description,
+  alternates: { canonical: "/privacy", ...feedAlternates },
+  openGraph: {
+    ...sharedOpenGraph,
+    url: "/privacy",
+    title: "Privacy policy",
+    description,
+  },
 };
 
 export default function Privacy() {

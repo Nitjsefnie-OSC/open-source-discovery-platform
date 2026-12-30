@@ -1,9 +1,20 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { listingIssueUrl } from "@/lib/site";
+import { feedAlternates, listingIssueUrl, sharedOpenGraph } from "@/lib/site";
+
+const description =
+  "What a project needs to be listed here, such as an open source licence and a contributing guide, and what's good to have.";
 
 export const metadata: Metadata = {
   title: "What can be listed",
+  description,
+  alternates: { canonical: "/guidelines", ...feedAlternates },
+  openGraph: {
+    ...sharedOpenGraph,
+    url: "/guidelines",
+    title: "What can be listed",
+    description,
+  },
 };
 
 export default function Guidelines() {
