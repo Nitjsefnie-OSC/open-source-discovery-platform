@@ -1,0 +1,95 @@
+name: OSC probe - page metadata and screenshots
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: '40-character commit SHA to validate'
+        required: true
+        type: string
+      base_ref:
+        description: '40-character commit SHA to compare with'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  pages:
+    name: ${{ matrix.side }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [target, base]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.side == 'target' && inputs.target_ref || inputs.base_ref }}
+          persist-credentials: false
+      - run: 'printf "checked-out SHA: %s\n" "$(git rev-parse HEAD)"'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: |
+          npx next start -p 3100 > server.log 2>&1 &
+          for _ in $(seq 60); do curl -fsS --max-time 5 -o /dev/null http://localhost:3100/ && break; sleep 1; done
+      - name: Print the metadata of each page
+        run: |
+          cat > "$RUNNER_TEMP/meta.py" <<'P'
+          import re, sys, urllib.request, html
+          base = 'http://localhost:3100'
+          get = lambda p: urllib.request.urlopen(base + p, timeout=30).read().decode()
+          slugs = sorted(set(re.findall(r'href="(/projects/[^"/#?]+)"', get('/projects'))))[:2]
+          bad = 0
+          for path in ['/', '/projects', '/submit-project', '/guidelines', '/privacy', '/faq', '/new-to-open-source', *slugs]:
+              page = get(path)
+              tags = {}
+              for tag in re.findall(r'<meta [^>]*>|<link [^>]*rel="canonical"[^>]*>', page):
+                  a = dict(re.findall(r'([\w:]+)="([^"]*)"', tag))
+                  key = a.get('property') or a.get('name') or a.get('rel')
+                  if key and re.match(r'og:|twitter:|description|canonical', key):
+                      tags[key] = html.unescape(a.get('content') or a.get('href') or '')
+              print('PAGE', path, '|', html.unescape(re.search(r'<title>(.*?)</title>', page).group(1)))
+              for key in sorted(tags):
+                  print('   ', key, '=', tags[key])
+              need = ['description', 'canonical', 'og:url', 'og:site_name', 'og:locale', 'og:type', 'og:title', 'og:description', 'og:image', 'og:image:alt', 'twitter:card', 'twitter:image']
+              missing = [k for k in need if not tags.get(k)]
+              image = tags.get('og:image', '')
+              if image:
+                  r = urllib.request.urlopen(base + re.sub(r'^https?://[^/]+', '', image), timeout=60)
+                  print('    image', r.status, r.headers['content-type'])
+              own = path not in slugs or path + '/opengraph-image' in image
+              if missing or tags.get('canonical', '').rstrip('/') != tags.get('og:url', '').rstrip('/') or not own:
+                  bad += 1
+                  print('    MISSING', missing, 'own image', own)
+          sys.exit(bool(bad))
+          P
+          python3 "$RUNNER_TEMP/meta.py"
+      - name: Screenshots
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" shots && cd "$RUNNER_TEMP/pw" && npm init -y > /dev/null && npm i playwright > /dev/null && npx playwright install --with-deps chromium > /dev/null
+          cat > shot.cjs <<'P'
+          const { chromium } = require('playwright');
+          (async () => {
+            const browser = await chromium.launch();
+            for (const [name, width, height] of [['desktop', 1280, 800], ['phone', 390, 844]]) {
+              const page = await browser.newPage({ viewport: { width, height } });
+              await page.goto('http://localhost:3100/projects', { waitUntil: 'networkidle' });
+              await page.screenshot({ path: `${process.env.OUT}/${name}.png` });
+            }
+            await browser.close();
+          })();
+          P
+          OUT="$GITHUB_WORKSPACE/shots" node shot.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.side }}
+          path: shots
