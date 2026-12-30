@@ -1,0 +1,73 @@
+name: OSC probe - submit form screenshots
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: '40-character commit SHA to validate'
+        required: true
+        type: string
+      base_ref:
+        description: '40-character commit SHA to compare with'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  pages:
+    name: ${{ matrix.side }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [target, base]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.side == 'target' && inputs.target_ref || inputs.base_ref }}
+          persist-credentials: false
+      - run: 'printf "checked-out SHA: %s\n" "$(git rev-parse HEAD)"'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: |
+          npx next start -p 3100 > server.log 2>&1 &
+          for _ in $(seq 60); do curl -fsS --max-time 5 -o /dev/null http://localhost:3100/ && break; sleep 1; done
+      - name: Screenshots
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" shots && cd "$RUNNER_TEMP/pw" && npm init -y > /dev/null && npm i playwright > /dev/null && npx playwright install --with-deps chromium > /dev/null
+          cat > shot.cjs <<'P'
+          const { chromium } = require('playwright');
+          (async () => {
+            const browser = await chromium.launch();
+            for (const [name, width, height] of [['desktop', 1280, 800], ['phone', 390, 844]]) {
+              const page = await browser.newPage({ viewport: { width, height } });
+              await page.goto('http://localhost:3100/submit-project', { waitUntil: 'networkidle' });
+              await page.screenshot({ path: `${process.env.OUT}/${name}.png`, fullPage: true });
+              if (await page.locator('form[aria-label]').count()) {
+                await page.locator('#description').fill('x'.repeat(230));
+                await page.locator('#repoUrl').fill('https://github.com/owner');
+                // the button is disabled until submissions open
+                await page.locator('button[type=submit]').evaluate((b) => { b.disabled = false; b.form.requestSubmit(b); b.disabled = true; });
+                await page.waitForSelector('#name-error');
+                console.log(name, 'focus', await page.evaluate(() => document.activeElement.id), 'url', page.url());
+                await page.screenshot({ path: `${process.env.OUT}/${name}-errors.png`, fullPage: true });
+                console.log(name, 'overflow', await page.evaluate(() => document.documentElement.scrollWidth - innerWidth));
+              }
+            }
+            await browser.close();
+          })();
+          P
+          OUT="$GITHUB_WORKSPACE/shots" node shot.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.side }}
+          path: shots
