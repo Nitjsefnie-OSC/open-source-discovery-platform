@@ -1,0 +1,115 @@
+name: OSC probe - filter bar in the built site
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: '40-character commit SHA to validate'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  bar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.target_ref }}
+          persist-credentials: false
+      - run: 'printf "checked-out SHA: %s\n" "$(git rev-parse HEAD)"'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - name: Site and browser, side by side
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw"
+          (cd "$RUNNER_TEMP/pw" && npm init -y > /dev/null && npm i playwright > /dev/null && npx playwright install --with-deps chromium > /dev/null) & pw=$!
+          npm ci && npm run build
+          wait $pw
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - run: |
+          npx next start -p 3100 > server.log 2>&1 &
+          for _ in $(seq 60); do curl -fsS --max-time 5 -o /dev/null http://localhost:3100/ && break; sleep 1; done
+      - name: Measure and take pictures
+        run: |
+          mkdir -p shots
+          cat > "$RUNNER_TEMP/pw/bar.cjs" <<'P'
+          const { chromium } = require('playwright');
+          const assert = require('node:assert/strict');
+          (async () => {
+            const browser = await chromium.launch();
+            const url = 'http://localhost:3100/projects';
+            for (const [name, width, height] of [['desktop', 1280, 800], ['tablet', 800, 900], ['phone', 390, 844], ['narrow', 320, 640]]) {
+              const phone = width < 768;
+              const shot = async (page, what) => page.screenshot({ path: `${process.env.OUT}/${what}-${name}.png` });
+              const place = (page) => page.evaluate(() => {
+                const box = (e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map((n) => Math.round(n * 10) / 10); };
+                return { card: box(document.querySelector('article')), form: box(document.querySelector('form')) };
+              });
+              // What is there before the script runs, and after.
+              const still = await browser.newPage({ viewport: { width, height }, javaScriptEnabled: false });
+              await still.goto(url);
+              const before = await place(still);
+              await still.close();
+              const page = await browser.newPage({ viewport: { width, height } });
+              await page.goto(url, { waitUntil: 'networkidle' });
+              const search = page.getByLabel('Search projects');
+              await search.click();
+              const after = await place(page);
+              console.log(name, JSON.stringify({ before, after }));
+              assert.deepEqual(after, before);
+              assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+              await page.evaluate(() => document.activeElement.blur());
+              await shot(page, 'list');
+              const toggle = page.locator('button[aria-controls]').filter({ hasText: 'Filters' });
+              const all = await page.locator('article').count();
+              assert.equal(await toggle.isVisible(), phone);
+              assert.equal(await page.getByLabel('Topic').isVisible(), !phone);
+              assert.equal(await page.getByRole('button', { name: 'Search', exact: true }).isVisible(), phone);
+              if (phone) {
+                console.log(name, 'toggle', (await toggle.boundingBox()).height, 'search', (await page.getByRole('button', { name: 'Search', exact: true }).boundingBox()));
+                assert.ok((await toggle.boundingBox()).height >= 44);
+                await toggle.focus();
+                await page.keyboard.press('Enter');
+                assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+              }
+              const help = page.getByLabel('Kind of help');
+              await help.selectOption({ index: 1 });
+              const topic = page.getByLabel('Topic');
+              await topic.selectOption({ index: 1 });
+              assert.equal(await page.locator('article').count(), all);
+              await shot(page, 'open');
+              await page.getByRole('button', { name: 'Apply filters' }).click();
+              await page.waitForURL(/topic=/);
+              await page.waitForFunction((n) => document.querySelectorAll('article').length !== n, all);
+              assert.equal(await topic.isVisible(), !phone);
+              const focus = await page.evaluate(() => document.activeElement.textContent.trim());
+              console.log(name, all, '->', await page.locator('article').count(), 'focus:', focus);
+              assert.equal(focus, phone ? 'Filters (2)' : 'Apply filters');
+              await shot(page, 'applied');
+              if (phone) await toggle.click();
+              await page.getByRole('button', { name: 'Clear filters' }).click();
+              await page.waitForFunction((n) => document.querySelectorAll('article').length === n, all);
+              await search.fill('python');
+              await search.press('Enter');
+              await page.waitForURL(/q=python/);
+              await page.goto(url + '?topic=' + encodeURIComponent(await topic.locator('option').nth(1).getAttribute('value')));
+              await page.waitForFunction(() => document.querySelector('#project-filter-topic').value !== '');
+              // A chip is a link: the boxes follow it.
+              await page.close();
+            }
+            await browser.close();
+          })().catch((e) => { console.error(e); process.exit(1); });
+          P
+          cd "$RUNNER_TEMP/pw" && OUT="$GITHUB_WORKSPACE/shots" node bar.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: shots
