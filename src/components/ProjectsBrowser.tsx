@@ -22,62 +22,39 @@ export function ProjectsBrowser({
   const searchParams = useSearchParams();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const urlQuery = searchParams.toString();
-  const [search, setSearch] = useState({
-    text: searchParams.get("q") ?? "",
+  const selected = normalizeProjectFilters(
+    Object.fromEntries(searchParams.entries()),
+    languages,
+    topics,
+  );
+  const [draft, setDraft] = useState({
+    values: selected,
     observedQuery: urlQuery,
     writtenQuery: null as string | null,
   });
 
-  // Next updates searchParams in a transition after our local input update.
-  // Keep the draft for our own URL changes (including whitespace), but restore
-  // the URL's search when a link or Back/Forward changes it instead.
-  if (urlQuery !== search.observedQuery) {
-    setSearch({
-      text:
-        urlQuery === search.writtenQuery
-          ? search.text
-          : (searchParams.get("q") ?? ""),
+  // The boxes keep what was chosen until it's applied. Next updates
+  // searchParams a moment after we write the URL, so our own change leaves the
+  // boxes alone, but a link or Back/Forward fills them in from the URL.
+  if (urlQuery !== draft.observedQuery) {
+    setDraft({
+      values: urlQuery === draft.writtenQuery ? draft.values : selected,
       observedQuery: urlQuery,
       writtenQuery: null,
     });
   }
-  const searchText = search.text;
 
-  const selected = normalizeProjectFilters(
-    {
-      ...Object.fromEntries(searchParams.entries()),
-      q: searchText,
-    },
-    languages,
-    topics,
-  );
   const filtered = filterProjects(projects, selected);
-  const inputSelected = { ...selected, q: searchText };
 
-  function update(patch: Partial<ProjectFilterValues>) {
-    const current = new URLSearchParams(window.location.search);
-    const nextValues: ProjectFilterValues = {
-      ...normalizeProjectFilters(
-        Object.fromEntries(current.entries()),
-        languages,
-        topics,
-      ),
-      ...patch,
-    };
-    const rawQ = patch.q ?? searchText;
-
+  function show(values: ProjectFilterValues) {
     const next = new URLSearchParams();
     for (const key of FILTER_KEYS) {
-      if (key === "q") {
-        if (rawQ.trim()) next.set("q", rawQ);
-      } else {
-        const value = nextValues[key]?.trim();
-        if (value) next.set(key, value);
-      }
+      const value = values[key]?.trim();
+      if (value) next.set(key, value);
     }
     // "page" intentionally omitted (future #54 compat)
     const query = next.toString();
-    setSearch((previous) => ({ ...previous, text: rawQ, writtenQuery: query }));
+    setDraft((previous) => ({ ...previous, values, writtenQuery: query }));
     window.history.replaceState(
       null,
       "",
@@ -86,8 +63,7 @@ export function ProjectsBrowser({
   }
 
   function clear() {
-    setSearch((previous) => ({ ...previous, text: "", writtenQuery: "" }));
-    window.history.replaceState(null, "", pathname);
+    show({});
   }
 
   function clearAndFocus() {
@@ -100,8 +76,15 @@ export function ProjectsBrowser({
       <ProjectFilters
         languages={languages}
         topics={topics}
-        selected={inputSelected}
-        onChange={update}
+        selected={draft.values}
+        appliedCount={Object.values(selected).filter(Boolean).length}
+        onChange={(patch) =>
+          setDraft((previous) => ({
+            ...previous,
+            values: { ...previous.values, ...patch },
+          }))
+        }
+        onApply={() => show(draft.values)}
         onClear={clear}
         searchInputRef={searchInputRef}
       />

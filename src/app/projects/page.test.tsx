@@ -29,9 +29,19 @@ describe("projects page loading fallback", () => {
     expect(screen.getByLabelText("Language")).toBeDisabled();
     expect(screen.getByLabelText("Kind of help")).toBeDisabled();
     expect(screen.getByLabelText("Topic")).toBeDisabled();
-    expect(
-      screen.getByRole("button", { name: "Clear filters" }),
-    ).toBeDisabled();
+    for (const name of [
+      "Search",
+      "Filters",
+      "Apply filters",
+      "Clear filters",
+    ]) {
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+    }
+    // Folded on phones, as the live bar is at first.
+    expect(screen.getByRole("button", { name: "Filters" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
 
     const count = screen.getByText(
       `${projects.length} ${projects.length === 1 ? "project" : "projects"} found`,
