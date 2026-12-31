@@ -59,7 +59,7 @@ jobs:
               await still.close();
               const page = await browser.newPage({ viewport: { width, height } });
               await page.goto(url, { waitUntil: 'networkidle' });
-              const search = page.getByLabel('Search projects');
+              const search = page.locator('#project-filter-q');
               await search.click();
               const after = await place(page);
               console.log(name, JSON.stringify({ before, after }));
@@ -70,7 +70,7 @@ jobs:
               const toggle = page.locator('button[aria-controls]').filter({ hasText: 'Filters' });
               const all = await page.locator('article').count();
               assert.equal(await toggle.isVisible(), phone);
-              assert.equal(await page.getByLabel('Topic').isVisible(), !phone);
+              assert.equal(await page.locator('#project-filter-topic').isVisible(), !phone);
               assert.equal(await page.getByRole('button', { name: 'Search', exact: true }).isVisible(), phone);
               if (phone) {
                 console.log(name, 'toggle', (await toggle.boundingBox()).height, 'search', (await page.getByRole('button', { name: 'Search', exact: true }).boundingBox()));
@@ -79,9 +79,9 @@ jobs:
                 await page.keyboard.press('Enter');
                 assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
               }
-              const help = page.getByLabel('Kind of help');
+              const help = page.locator('#project-filter-help');
               await help.selectOption({ index: 1 });
-              const topic = page.getByLabel('Topic');
+              const topic = page.locator('#project-filter-topic');
               await topic.selectOption({ index: 1 });
               assert.equal(await page.locator('article').count(), all);
               await shot(page, 'open');
