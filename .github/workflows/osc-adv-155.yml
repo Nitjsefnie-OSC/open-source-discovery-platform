@@ -51,7 +51,7 @@ jobs:
           TOKEN: ${{ github.token }}
         run: |
           cat > "$RUNNER_TEMP/said.py" <<'P'
-import html, json, os, re, urllib.parse, urllib.request
+          import html, json, os, re, urllib.parse, urllib.request
           get = lambda p: urllib.request.urlopen('http://localhost:3100' + p, timeout=30).read().decode()
           plain = lambda s: re.sub(r'\s+', ' ', html.unescape(re.sub(r'<!--.*?-->|<[^>]+>', '', s))).strip()
           projects = json.load(open('src/data/projects.json'))
