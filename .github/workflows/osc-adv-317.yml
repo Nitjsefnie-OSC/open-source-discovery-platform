@@ -53,9 +53,11 @@ jobs:
                 return { card: box(document.querySelector('article')).slice(0, 3), form: box(document.querySelector('form')) };
               });
               // What is there before the script runs, and after.
-              const still = await browser.newPage({ viewport: { width, height }, javaScriptEnabled: false });
+              const still = await browser.newPage({ viewport: { width, height } });
+              await still.route(/\.js(\?|$)/, (route) => route.abort());
               await still.goto(url);
               const before = await place(still);
+              assert.equal(await still.locator('#project-filter-q').isDisabled(), true);
               await still.close();
               const page = await browser.newPage({ viewport: { width, height } });
               await page.goto(url, { waitUntil: 'networkidle' });
