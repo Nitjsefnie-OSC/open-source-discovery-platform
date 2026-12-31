@@ -1,0 +1,123 @@
+name: OSC probe - issue links and counts, with and without GitHub
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: '40-character commit SHA to validate'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  pages:
+    name: ${{ matrix.side }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [with GitHub, without GitHub]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.target_ref }}
+          persist-credentials: false
+      - run: 'printf "checked-out SHA: %s\n" "$(git rev-parse HEAD)"'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - if: matrix.side == 'without GitHub'
+        run: echo '127.0.0.1 api.github.com' | sudo tee -a /etc/hosts
+      - run: npm run build
+        env:
+          GITHUB_TOKEN: ${{ matrix.side == 'with GitHub' && github.token || '' }}
+      - name: The token is not in the build
+        if: matrix.side == 'with GitHub'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if grep -rlF "$GITHUB_TOKEN" .next; then exit 1; fi
+      - run: |
+          npx next start -p 3100 > server.log 2>&1 &
+          for _ in $(seq 60); do curl -fsS --max-time 5 -o /dev/null http://localhost:3100/ && break; sleep 1; done
+      - name: What the pages say
+        env:
+          WITH: ${{ matrix.side == 'with GitHub' }}
+          TOKEN: ${{ github.token }}
+        run: |
+          cat > "$RUNNER_TEMP/said.py" <<'P'
+import html, json, os, re, urllib.parse, urllib.request
+          get = lambda p: urllib.request.urlopen('http://localhost:3100' + p, timeout=30).read().decode()
+          plain = lambda s: re.sub(r'\s+', ' ', html.unescape(re.sub(r'<!--.*?-->|<[^>]+>', '', s))).strip()
+          projects = json.load(open('src/data/projects.json'))
+          there = os.environ['WITH'] == 'true'
+
+          def total(repo, search):
+              q = urllib.parse.quote(f'repo:{repo} {search}')
+              request = urllib.request.Request(
+                  f'https://api.github.com/search/issues?per_page=1&q={q}',
+                  headers={'Authorization': 'Bearer ' + os.environ['TOKEN']})
+              return json.load(urllib.request.urlopen(request, timeout=30))['total_count']
+
+          def links(part, project):
+              found = [(html.unescape(h), plain(t)) for h, t in re.findall(r'<a [^>]*?href="([^"]+/issues\?q=[^"]+)"[^>]*>(.*?)</a>', part, re.S)]
+              repo = project['repoUrl'].removeprefix('https://github.com/')
+              for href, text in found:
+                  search = urllib.parse.parse_qs(urllib.parse.urlsplit(href).query)['q'][0]
+                  print('LINK', text, '|', search)
+                  assert text.endswith(f" in {project['name']} (opens in a new tab)"), text
+                  assert search.startswith('is:issue is:open label:"'), search
+                  number = re.match(r'\d+', text)
+                  assert bool(number) == there, text
+                  if there:
+                      counted = total(repo, search)
+                      print('  GitHub counts', counted)
+                      assert int(number[0]) == counted, (text, counted)
+              assert found or there, 'no links at all without GitHub'
+              return found
+
+          page = get('/projects')
+          cards = re.findall(r'<article.*?</article>', page, re.S)
+          for project in projects:
+              mine = [c for c in cards if f'href="/projects/{project["slug"]}"' in c]
+              assert mine
+              card = links(mine[0], project)
+              detail = links(re.search(r'<h1.*?</main>|<h1.*', get('/projects/' + project['slug']), re.S).group(0), project)
+              assert card == detail, (card, detail)
+          guidelines = plain(get('/guidelines'))
+          assert 'An open issue with a label that invites contributors, such as good first issue, help wanted or contributions welcome.' in guidelines
+          P
+          python3 "$RUNNER_TEMP/said.py"
+      - name: Screenshots
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" shots && cd "$RUNNER_TEMP/pw" && npm init -y > /dev/null && npm i playwright > /dev/null && npx playwright install --with-deps chromium > /dev/null
+          export SLUG="$(node -p 'require(process.env.GITHUB_WORKSPACE + "/src/data/projects.json")[0].slug')"
+          cat > shot.cjs <<'P'
+          const { chromium } = require('playwright');
+          (async () => {
+            const browser = await chromium.launch();
+            for (const [name, width, height] of [['desktop', 1280, 800], ['phone', 390, 844], ['narrow', 320, 700]]) {
+              const page = await browser.newPage({ viewport: { width, height } });
+              for (const [what, path] of [['list', '/projects'], ['project', '/projects/' + process.env.SLUG]]) {
+                await page.goto('http://localhost:3100' + path, { waitUntil: 'networkidle' });
+                if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) { console.log('SIDEWAYS', name, what); process.exitCode = 1; }
+                await page.screenshot({ path: `${process.env.OUT}/${what}-${name}.png`, fullPage: true });
+              }
+            }
+            await browser.close();
+          })();
+          P
+          OUT="$GITHUB_WORKSPACE/shots" node shot.cjs
+      - if: always()
+        run: cat server.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots ${{ matrix.side }}
+          path: shots
