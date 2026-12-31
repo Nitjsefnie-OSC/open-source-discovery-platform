@@ -1,0 +1,124 @@
+name: OSC probe - latest issues on the home page, with and without GitHub
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: '40-character commit SHA to validate'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  pages:
+    name: ${{ matrix.side }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [with GitHub, without a token, without GitHub]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.target_ref }}
+          persist-credentials: false
+      - run: 'printf "checked-out SHA: %s\n" "$(git rev-parse HEAD)"'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - if: matrix.side == 'without GitHub'
+        run: echo '127.0.0.1 api.github.com' | sudo tee -a /etc/hosts
+      - run: npm run build 2>&1 | tee build.log
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ matrix.side == 'with GitHub' && github.token || '' }}
+      - name: The token is not in the build
+        if: matrix.side == 'with GitHub'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if grep -rlF "$GITHUB_TOKEN" .next; then exit 1; fi
+      - run: |
+          npx next start -p 3100 > server.log 2>&1 &
+          for _ in $(seq 60); do curl -fsS --max-time 5 -o /dev/null http://localhost:3100/ && break; sleep 1; done
+      - name: What the pages say
+        env:
+          SIDE: ${{ matrix.side }}
+          TOKEN: ${{ github.token }}
+        run: |
+          cat > "$RUNNER_TEMP/said.py" <<'P'
+          import html, json, os, re, urllib.request
+          get = lambda p: urllib.request.urlopen('http://localhost:3100' + p, timeout=30).read().decode()
+          plain = lambda s: re.sub(r'\s+', ' ', html.unescape(re.sub(r'<!--.*?-->|<[^>]+>', '', s))).strip()
+          side = os.environ['SIDE']
+          projects = json.load(open('src/data/projects.json'))
+          known = {'goodfirstissue', 'firsttimersonly', 'beginnerfriendly'}
+
+          def github(path):
+              request = urllib.request.Request('https://api.github.com/' + path, headers={'Authorization': 'Bearer ' + os.environ['TOKEN']})
+              return json.load(urllib.request.urlopen(request, timeout=30))
+
+          expected = []
+          for project in projects if side != 'without GitHub' else []:
+              repo = project['repoUrl'].removeprefix('https://github.com/')
+              free = [i for page in range(1, 6) for i in github(f'repos/{repo}/issues?state=open&per_page=100&page={page}')
+                      if 'pull_request' not in i and not i['assignees']
+                      and any(re.sub(r'[\s-]', '', l['name'].lower()) in known for l in i['labels'])]
+              if free:
+                  i = max(free, key=lambda i: i['created_at'])
+                  expected.append((i['created_at'], project['name'], '/projects/' + project['slug'], i['title'].strip(), i['html_url']))
+          expected = sorted(expected, reverse=True)[:3]
+          page = get('/')
+          found = re.search(r'<section aria-labelledby="latest-issues".*?</section>', page, re.S)
+          assert 'Why this exists' in page
+          said = []
+          if found:
+              section = found.group(0)
+              assert found.start() < page.index('id="why-this-exists"')
+              for item in re.findall(r'<li[^>]*>(.*?)</li>', section, re.S):
+                  (p, name), (url, title) = [(html.unescape(h), plain(t)) for h, t in re.findall(r'<a [^>]*?href="([^"]+)"[^>]*>(.*?)</a>', item, re.S)]
+                  assert title.endswith(' (opens in a new tab)'), title
+                  said.append((re.search(r'(?i)<time datetime="([^"]+)"', item)[1], name, p, title.removesuffix(' (opens in a new tab)'), url))
+              assert plain(section).endswith(f'See all {len(projects)} projects'), plain(section)[-60:]
+          print('SAID', *said, sep='\n   ')
+          print('GITHUB', *expected, sep='\n   ')
+          norm = lambda rows: [tuple(re.sub(r'\s+', ' ', x) for x in r) for r in rows]
+          # Without a token GitHub allows ten searches a minute, so an issue may be missing.
+          assert norm(said) == norm(expected) or side == 'without a token' and set(norm(said)) <= set(norm(expected))
+          P
+          python3 "$RUNNER_TEMP/said.py"
+      - name: Screenshots
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" shots && cd "$RUNNER_TEMP/pw" && npm init -y > /dev/null && npm i playwright > /dev/null && npx playwright install --with-deps chromium > /dev/null
+          cat > shot.cjs <<'P'
+          const { chromium } = require('playwright');
+          (async () => {
+            const browser = await chromium.launch();
+            for (const [name, width, height] of [['desktop', 1280, 800], ['phone', 390, 844], ['narrow', 320, 700]]) {
+              const page = await browser.newPage({ viewport: { width, height } });
+              for (const [what, path] of [['home', '/'], ['list', '/projects']]) {
+                await page.goto('http://localhost:3100' + path, { waitUntil: 'networkidle' });
+                if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) { console.log('SIDEWAYS', name, what); process.exitCode = 1; }
+                await page.screenshot({ path: `${process.env.OUT}/${what}-${name}.png`, fullPage: true });
+              }
+            }
+            await browser.close();
+          })();
+          P
+          OUT="$GITHUB_WORKSPACE/shots" node shot.cjs
+      - if: always()
+        run: cat server.log
+      - name: Searches of the build
+        if: always()
+        run: grep -c "No issues for" build.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots ${{ matrix.side }}
+          path: shots
