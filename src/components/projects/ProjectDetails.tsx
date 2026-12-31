@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { RelativeDate } from "@/components/RelativeDate";
 import { ProjectLinks } from "@/components/ProjectLinks";
-import { ProjectTags } from "@/components/ProjectTags";
+import { ProjectTags } from "@/components/projects/ProjectTags";
 import { withGitHubDetails } from "@/lib/github";
 import {
   getProjectBySlug,
