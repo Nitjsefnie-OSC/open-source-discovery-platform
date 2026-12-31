@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: [with GitHub, without GitHub]
+        side: [with GitHub, without a token, without GitHub]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -47,7 +47,7 @@ jobs:
           for _ in $(seq 60); do curl -fsS --max-time 5 -o /dev/null http://localhost:3100/ && break; sleep 1; done
       - name: What the pages say
         env:
-          WITH: ${{ matrix.side == 'with GitHub' }}
+          SIDE: ${{ matrix.side }}
           TOKEN: ${{ github.token }}
         run: |
           cat > "$RUNNER_TEMP/said.py" <<'P'
@@ -55,7 +55,7 @@ jobs:
           get = lambda p: urllib.request.urlopen('http://localhost:3100' + p, timeout=30).read().decode()
           plain = lambda s: re.sub(r'\s+', ' ', html.unescape(re.sub(r'<!--.*?-->|<[^>]+>', '', s))).strip()
           projects = json.load(open('src/data/projects.json'))
-          there = os.environ['WITH'] == 'true'
+          side = os.environ['SIDE']
 
           def total(repo, search):
               q = urllib.parse.quote(f'repo:{repo} {search}')
@@ -73,12 +73,15 @@ jobs:
                   assert text.endswith(f" in {project['name']} (opens in a new tab)"), text
                   assert search.startswith('is:issue is:open label:"'), search
                   number = re.match(r'\d+', text)
-                  assert bool(number) == there, text
-                  if there:
+                  # Without a token GitHub allows ten searches a minute, so a number may be missing.
+                  assert side == 'without a token' or bool(number) == (side == 'with GitHub'), text
+                  if number:
                       counted = total(repo, search)
                       print('  GitHub counts', counted)
                       assert int(number[0]) == counted, (text, counted)
-              assert found or there, 'no links at all without GitHub'
+              assert found or side != 'without GitHub', 'no links at all without GitHub'
+              last = re.findall(r'<a [^>]*?href="([^"]+)"[^>]*target="_blank"[^>]*>(.*?)</a>', part, re.S)[-1]
+              assert last[0] == project['repoUrl'] and plain(last[1]) == f"View {project['name']} on GitHub (opens in a new tab)", last
               return found
 
           page = get('/projects')
@@ -88,7 +91,7 @@ jobs:
               assert mine
               card = links(mine[0], project)
               detail = links(re.search(r'<h1.*?</main>|<h1.*', get('/projects/' + project['slug']), re.S).group(0), project)
-              assert card == detail, (card, detail)
+              assert card == detail or side == 'without a token', (card, detail)
           guidelines = plain(get('/guidelines'))
           assert 'An open issue with a label that invites contributors, such as good first issue, help wanted or contributions welcome.' in guidelines
           P
