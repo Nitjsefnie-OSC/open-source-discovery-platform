@@ -1,5 +1,5 @@
 ﻿import { act, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { ProjectsBrowser } from "@/components/ProjectsBrowser";
 import type { Project } from "@/lib/projectHelpers";
@@ -62,6 +62,10 @@ const mockProjects: Project[] = [
     language: "C++",
   },
 ];
+
+async function apply(user: UserEvent) {
+  await user.click(screen.getByRole("button", { name: "Apply filters" }));
+}
 
 const mockLanguages = ["JavaScript", "C++"];
 const mockTopics = ["music", "parser", "data"];
@@ -156,6 +160,7 @@ describe("ProjectsBrowser", () => {
 
     const searchInput = screen.getByLabelText("Search projects");
     await user.type(searchInput, "music");
+    await apply(user);
 
     expect(screen.getByText("1 project found")).toBeInTheDocument();
   });
@@ -172,6 +177,7 @@ describe("ProjectsBrowser", () => {
 
     const searchInput = screen.getByLabelText("Search projects");
     await user.type(searchInput, "music");
+    await apply(user);
 
     expect(
       screen.getByRole("link", { name: "Music Player" }),
@@ -193,6 +199,7 @@ describe("ProjectsBrowser", () => {
 
     const searchInput = screen.getByLabelText("Search projects");
     await user.type(searchInput, "nonexistent");
+    await apply(user);
 
     expect(
       screen.getByText("No projects match these filters."),
@@ -213,6 +220,7 @@ describe("ProjectsBrowser", () => {
       "Search projects",
     ) as HTMLInputElement;
     await user.type(searchInput, "zzzz");
+    await apply(user);
 
     expect(
       screen.getByText("No projects match these filters."),
@@ -258,13 +266,14 @@ describe("ProjectsBrowser", () => {
     );
     const input = screen.getByLabelText("Search projects") as HTMLInputElement;
     deferRouteUpdate = true;
-    await user.type(input, "music");
+    await user.type(input, "music{Enter}");
+    await user.click(input);
     await user.keyboard("{Home}abc");
 
     expect(input.value).toBe("abcmusic");
     expect(input.selectionStart).toBe(3);
     expect(routerSearch).toBe("");
-    expect(window.location.search).toBe("?q=abcmusic");
+    expect(window.location.search).toBe("?q=music");
 
     act(() => window.dispatchEvent(new Event("routeupdate")));
     expect(input.value).toBe("abcmusic");
@@ -283,6 +292,7 @@ describe("ProjectsBrowser", () => {
 
     const input = screen.getByLabelText("Search projects");
     await user.type(input, "music");
+    await apply(user);
     expect(screen.getByText("1 project found")).toBeInTheDocument();
 
     act(() => {
@@ -306,6 +316,7 @@ describe("ProjectsBrowser", () => {
 
     const input = screen.getByLabelText("Search projects");
     await user.type(input, "data");
+    await apply(user);
     expect(
       screen.getByRole("link", { name: "Data Parser" }),
     ).toBeInTheDocument();
@@ -373,10 +384,143 @@ describe("ProjectsBrowser", () => {
       />,
     );
     const input = screen.getByLabelText("Search projects");
-    await user.type(input, "music");
-    await user.keyboard("{Control>}a{/Control} ");
+    await user.type(input, "music{Enter}");
+    await user.click(input);
+    await user.keyboard("{Control>}a{/Control} {Enter}");
     expect(input).toHaveValue(" ");
     expect(window.location.search).toBe("");
+    expect(screen.getByText("2 projects found")).toBeInTheDocument();
+  });
+
+  it("changes the list only when the filters are applied", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectsBrowser
+        projects={mockProjects}
+        languages={mockLanguages}
+        topics={mockTopics}
+      />,
+    );
+
+    await user.type(screen.getByLabelText("Search projects"), "a");
+    await user.selectOptions(screen.getByLabelText("Language"), "C++");
+    await user.selectOptions(screen.getByLabelText("Kind of help"), "docs");
+    await user.selectOptions(screen.getByLabelText("Topic"), "data");
+    expect(screen.getByText("2 projects found")).toBeInTheDocument();
+    expect(window.location.search).toBe("");
+
+    await apply(user);
+    expect(screen.getByText("1 project found")).toBeInTheDocument();
+    expect(window.location.search).toBe(
+      "?language=C%2B%2B&topic=data&help=docs&q=a",
+    );
+  });
+
+  it.each([
+    ["Enter in the search box", (user: UserEvent) => user.keyboard("{Enter}")],
+    [
+      "the search button",
+      (user: UserEvent) =>
+        user.click(screen.getByRole("button", { name: "Search" })),
+    ],
+  ])("applies the filters with %s", async (_, submit) => {
+    const user = userEvent.setup();
+    render(
+      <ProjectsBrowser
+        projects={mockProjects}
+        languages={mockLanguages}
+        topics={mockTopics}
+      />,
+    );
+
+    await user.type(screen.getByLabelText("Search projects"), "music");
+    expect(screen.getByText("2 projects found")).toBeInTheDocument();
+    await submit(user);
+    expect(screen.getByText("1 project found")).toBeInTheDocument();
+  });
+
+  it("filters by kind of help", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectsBrowser
+        projects={mockProjects}
+        languages={mockLanguages}
+        topics={mockTopics}
+      />,
+    );
+
+    await user.selectOptions(screen.getByLabelText("Kind of help"), "docs");
+    await apply(user);
+
+    expect(
+      screen.getByRole("link", { name: "Data Parser" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Music Player" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("opens and closes the filters by keyboard, and closes them once applied", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectsBrowser
+        projects={mockProjects}
+        languages={mockLanguages}
+        topics={mockTopics}
+      />,
+    );
+
+    const toggle = screen.getByRole("button", { name: "Filters" });
+    const panel = document.getElementById(
+      toggle.getAttribute("aria-controls") ?? "",
+    );
+    expect(panel).toContainElement(screen.getByLabelText("Topic"));
+    expect(panel).not.toContainElement(
+      screen.getByLabelText("Search projects"),
+    );
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(panel).toHaveClass("hidden", "md:contents");
+
+    toggle.focus();
+    await user.keyboard("{Enter}");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(panel).not.toHaveClass("hidden");
+    await user.keyboard("{Enter}");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    await user.keyboard("{Enter}");
+    await user.selectOptions(screen.getByLabelText("Topic"), "music");
+    await apply(user);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(panel).toHaveClass("hidden");
+    expect(toggle).toHaveFocus();
+  });
+
+  it("counts the filters in use, the search included", async () => {
+    window.history.replaceState(null, "", "/projects?topic=music&q=player");
+    const user = userEvent.setup();
+    render(
+      <ProjectsBrowser
+        projects={mockProjects}
+        languages={mockLanguages}
+        topics={mockTopics}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Filters (2)" }),
+    ).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Kind of help"), "code");
+    expect(
+      screen.getByRole("button", { name: "Filters (2)" }),
+    ).toBeInTheDocument();
+    await apply(user);
+    expect(
+      screen.getByRole("button", { name: "Filters (3)" }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByRole("button", { name: "Filters" })).toBeInTheDocument();
     expect(screen.getByText("2 projects found")).toBeInTheDocument();
   });
 
@@ -394,6 +538,7 @@ describe("ProjectsBrowser", () => {
       "Language",
     ) as HTMLSelectElement;
     await user.selectOptions(languageSelect, "JavaScript");
+    await apply(user);
 
     expect(
       screen.getByRole("link", { name: "Music Player" }),
@@ -415,6 +560,7 @@ describe("ProjectsBrowser", () => {
 
     const topicSelect = screen.getByLabelText("Topic") as HTMLSelectElement;
     await user.selectOptions(topicSelect, "music");
+    await apply(user);
 
     expect(
       screen.getByRole("link", { name: "Music Player" }),
@@ -441,6 +587,7 @@ describe("ProjectsBrowser", () => {
 
     await user.selectOptions(languageSelect, "C++");
     await user.selectOptions(topicSelect, "music");
+    await apply(user);
 
     expect(
       screen.getByText("No projects match these filters."),
@@ -466,6 +613,7 @@ describe("ProjectsBrowser", () => {
 
     await user.type(searchInput, "music");
     await user.selectOptions(languageSelect, "JavaScript");
+    await apply(user);
 
     expect(
       screen.getByRole("link", { name: "Music Player" }),
@@ -498,6 +646,7 @@ describe("ProjectsBrowser", () => {
 
     const searchInput = screen.getByLabelText("Search projects");
     await user.type(searchInput, "music");
+    await apply(user);
 
     expect(window.history.replaceState).toHaveBeenCalledWith(
       null,
@@ -518,6 +667,7 @@ describe("ProjectsBrowser", () => {
 
     const searchInput = screen.getByLabelText("Search projects");
     await user.type(searchInput, "music");
+    await apply(user);
 
     const clearButton = screen.getByRole("button", { name: "Clear filters" });
     await user.click(clearButton);
